@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ru</string>
+	<key>CFBundleDisplayName</key>
+	<string>Обертон</string>
+	<key>CFBundleExecutable</key>
+	<string>Overtone</string>
+	<key>CFBundleIconFile</key>
+	<string>Overtone</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.overtone.local</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Overtone</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.2.0</string>
+	<key>CFBundleVersion</key>
+	<string>2</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.2</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Обертон читает название и позицию песни в выбранном плеере, чтобы показать текст в такт.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Обертон анализирует системный звук на твоём Mac, чтобы края экрана светились в такт музыке.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
