@@ -61,6 +61,19 @@ struct Track: Equatable {
     let id: String
     let metadata: TrackMetadata
     let duration: Double
+    let artwork: TrackArtwork?
+
+    init(id: String, metadata: TrackMetadata, duration: Double, artwork: TrackArtwork? = nil) {
+        self.id = id
+        self.metadata = metadata
+        self.duration = duration
+        self.artwork = artwork
+    }
+}
+
+enum TrackArtwork: Equatable {
+    case remote(URL)
+    case music(persistentID: String)
 }
 
 struct Playback {

@@ -14,6 +14,7 @@ mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 install -m 755 "$build/Overtone" "$bundle/Contents/MacOS/Overtone"
 install -m 644 Resources/Info.plist "$bundle/Contents/Info.plist"
 install -m 644 Resources/Playback.js "$bundle/Contents/Resources/Playback.js"
+install -m 644 Resources/MusicArtwork.applescript "$bundle/Contents/Resources/MusicArtwork.applescript"
 install -m 644 Resources/LyreoCover.jpg "$bundle/Contents/Resources/LyreoCover.jpg"
 if [[ -f Resources/Overtone.icns ]]; then
     install -m 644 Resources/Overtone.icns "$bundle/Contents/Resources/Overtone.icns"

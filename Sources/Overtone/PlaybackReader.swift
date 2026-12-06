@@ -56,6 +56,10 @@ enum PlayerState: Equatable {
     case connecting, closed, idle, automation, browserSetting, unavailable, following
 }
 
+enum TransportAction: String {
+    case back, previous, toggle, next, forward
+}
+
 enum PlaybackReader {
     struct Reading {
         let state: PlayerState
@@ -68,6 +72,7 @@ enum PlaybackReader {
         let title: String?
         let artist: String?
         let album: String?
+        let artworkURL: String?
         let duration: Double?
         let position: Double?
         let rate: Double?
@@ -86,10 +91,20 @@ enum PlaybackReader {
         }.value
     }
 
-    private static func run(_ script: URL, for source: PlayerSource) -> Reading {
+    static func send(_ action: TransportAction, to source: PlayerSource, track: Track) async -> Bool {
+        let prefix = source.rawValue + ":"
+        guard track.id.hasPrefix(prefix),
+              let script = Bundle.main.url(forResource: "Playback", withExtension: "js") else { return false }
+        let id = String(track.id.dropFirst(prefix.count))
+        return await Task.detached(priority: .userInitiated) {
+            invoke(script, arguments: [source.rawValue, action.rawValue, id])?.status == "accepted"
+        }.value
+    }
+
+    private static func invoke(_ script: URL, arguments: [String]) -> Payload? {
         let runner = Process()
         runner.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        runner.arguments = ["-l", "JavaScript", script.path, source.rawValue]
+        runner.arguments = ["-l", "JavaScript", script.path] + arguments
 
         let output = Pipe()
         runner.standardOutput = output
@@ -97,7 +112,7 @@ enum PlaybackReader {
         do {
             try runner.run()
         } catch {
-            return Reading(state: .unavailable)
+            return nil
         }
 
         let deadline = DispatchWorkItem {
@@ -108,7 +123,12 @@ enum PlaybackReader {
         runner.waitUntilExit()
         deadline.cancel()
 
-        guard runner.terminationStatus == 0, let payload = try? JSONDecoder().decode(Payload.self, from: data) else {
+        guard runner.terminationStatus == 0 else { return nil }
+        return try? JSONDecoder().decode(Payload.self, from: data)
+    }
+
+    private static func run(_ script: URL, for source: PlayerSource) -> Reading {
+        guard let payload = invoke(script, arguments: [source.rawValue]) else {
             return Reading(state: .unavailable)
         }
         switch payload.status {
@@ -128,9 +148,29 @@ enum PlaybackReader {
         let album = payload.album ?? ""
         let metadata = source.isYouTube ? TrackMetadata.youtube(title: title, artist: artist, album: album)
             : TrackMetadata(title: title, artist: artist, album: album)
-        let track = Track(id: source.rawValue + ":" + id, metadata: metadata, duration: duration)
+        let artwork = artworkReference(payload.artworkURL, trackID: id, source: source)
+        let track = Track(id: source.rawValue + ":" + id, metadata: metadata, duration: duration, artwork: artwork)
         let clock = PlaybackClock(position: position, duration: duration, rate: min(4, max(0, payload.rate ?? 0)),
                                   receivedAt: ProcessInfo.processInfo.systemUptime)
         return Reading(state: .following, playback: Playback(track: track, clock: clock))
+    }
+
+    private static func artworkReference(_ address: String?, trackID: String, source: PlayerSource) -> TrackArtwork? {
+        if source == .appleMusic, !trackID.isEmpty, trackID.allSatisfy(\.isHexDigit),
+           trackID.contains(where: { $0 != "0" }) {
+            return .music(persistentID: trackID)
+        }
+        guard let address, let url = URL(string: address), url.scheme == "https",
+              url.user == nil, url.password == nil, let host = url.host?.lowercased() else {
+            return nil
+        }
+        if source == .spotify, host.hasSuffix(".scdn.co") || host.hasSuffix(".spotifycdn.com") {
+            return .remote(url)
+        }
+        if source.isYouTube, host.hasSuffix(".ytimg.com") || host.hasSuffix(".googleusercontent.com")
+            || host.hasSuffix(".ggpht.com") {
+            return .remote(url)
+        }
+        return nil
     }
 }
