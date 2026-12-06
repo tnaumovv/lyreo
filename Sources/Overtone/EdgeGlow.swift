@@ -2,35 +2,41 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
+struct GlowColors {
+    let base: NSColor
+    let highlight: NSColor
+
+    var accent: Color { Color(nsColor: highlight) }
+    var secondary: Color { Color(nsColor: base) }
+}
+
 enum GlowPalette: String, CaseIterable, Identifiable {
-    case ember, orchid, lagoon
+    case artwork, ember, orchid, lagoon
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .artwork: "Из обложки"
         case .ember: "Закат"
         case .orchid: "Орхидея"
         case .lagoon: "Лагуна"
         }
     }
 
-    var colors: (NSColor, NSColor) {
+    var colors: GlowColors {
         switch self {
-        case .ember:
-            (NSColor(srgbRed: 0.99, green: 0.40, blue: 0.57, alpha: 1),
-             NSColor(srgbRed: 0.99, green: 0.70, blue: 0.40, alpha: 1))
+        case .artwork, .ember:
+            GlowColors(base: NSColor(srgbRed: 0.99, green: 0.40, blue: 0.57, alpha: 1),
+                       highlight: NSColor(srgbRed: 0.99, green: 0.70, blue: 0.40, alpha: 1))
         case .orchid:
-            (NSColor(srgbRed: 0.63, green: 0.47, blue: 0.99, alpha: 1),
-             NSColor(srgbRed: 0.92, green: 0.57, blue: 1, alpha: 1))
+            GlowColors(base: NSColor(srgbRed: 0.63, green: 0.47, blue: 0.99, alpha: 1),
+                       highlight: NSColor(srgbRed: 0.92, green: 0.57, blue: 1, alpha: 1))
         case .lagoon:
-            (NSColor(srgbRed: 0.21, green: 0.61, blue: 0.97, alpha: 1),
-             NSColor(srgbRed: 0.47, green: 0.97, blue: 0.80, alpha: 1))
+            GlowColors(base: NSColor(srgbRed: 0.21, green: 0.61, blue: 0.97, alpha: 1),
+                       highlight: NSColor(srgbRed: 0.47, green: 0.97, blue: 0.80, alpha: 1))
         }
     }
-
-    var accent: Color { Color(nsColor: colors.1) }
-    var secondary: Color { Color(nsColor: colors.0) }
 }
 
 @MainActor
@@ -39,7 +45,7 @@ final class EdgeGlow {
     private var edges: [CAGradientLayer] = []
     private var previousFrame: CGRect = .zero
 
-    func render(frame: AudioFrame, uptime: TimeInterval, intensity: Double, palette: GlowPalette, reduceMotion: Bool) {
+    func render(frame: AudioFrame, uptime: TimeInterval, intensity: Double, colors: GlowColors, reduceMotion: Bool) {
         let power = min(1, frame.level * 0.93 + frame.bass * 0.22 + frame.pulse * 0.78) * intensity
         guard let display = NSScreen.screens.first, power > 0.013 else {
             panel?.orderOut(nil)
@@ -58,7 +64,8 @@ final class EdgeGlow {
         let height = display.frame.height
         let depth = min(96, max(38, min(width, height) * 0.075)) * (0.70 + power * 0.30)
         let phase = reduceMotion ? 0.35 : 0.5 + sin(uptime * 0.85) * 0.25
-        let (first, second) = palette.colors
+        let first = colors.base
+        let second = colors.highlight
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)

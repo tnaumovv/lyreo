@@ -1,30 +1,33 @@
 import SwiftUI
 
-private let ink = Color(red: 0.065, green: 0.059, blue: 0.071)
-private let panelTone = Color(red: 0.093, green: 0.082, blue: 0.097)
-private let foreground = Color(red: 0.975, green: 0.935, blue: 0.910)
-private let muted = Color(red: 0.70, green: 0.64, blue: 0.66)
-private let rule = Color.white.opacity(0.095)
+private let ink = Color(red: 0.055, green: 0.060, blue: 0.069)
+private let foreground = Color(red: 0.975, green: 0.946, blue: 0.917)
+private let muted = Color(red: 0.76, green: 0.73, blue: 0.74)
+private let rule = Color.white.opacity(0.09)
 
 struct PlayerView: View {
     @ObservedObject var session: OvertoneSession
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
 
+    private var accent: Color { session.glowColors.accent }
+
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Rectangle().fill(rule).frame(height: 1)
-            HStack(spacing: 0) {
-                sidebar
-                    .frame(width: 246)
-                    .background(panelTone)
-                Rectangle().fill(rule).frame(width: 1)
-                LyricStage(session: session)
+        ZStack {
+            ink
+            if session.isLaunching {
+                LaunchCover()
+                    .transition(.opacity)
+            } else if session.isFullScreen {
+                fullScreenPlayer
+            } else {
+                player
+                    .transition(.opacity)
             }
         }
-        .background(ink)
         .foregroundStyle(foreground)
         .preferredColorScheme(.dark)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: session.isLaunching)
         .alert("Файл с текстом", isPresented: Binding(
             get: { session.importIssue != nil }, set: { if !$0 { session.importIssue = nil } }
         )) {
@@ -34,55 +37,177 @@ struct PlayerView: View {
         }
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "waveform.path")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(session.palette.accent)
-                .accessibilityHidden(true)
-            Text("Lyreo")
-                .font(.system(size: 16, weight: .semibold))
-            Spacer(minLength: 10)
-
-            Menu {
-                ForEach(PlayerSource.allCases) { source in
-                    Button { session.select(source) } label: {
-                        Label(source.title, systemImage: session.source == source ? "checkmark" : "music.note")
+    private var fullScreenPlayer: some View {
+        GeometryReader { screen in
+            let side = min(screen.size.width * 0.75, max(120, screen.size.height - 254), screen.size.height * 0.69)
+            ZStack {
+                Color(red: 0.018, green: 0.018, blue: 0.023)
+                if session.currentTrack != nil {
+                    RadialGradient(colors: [session.artworkColors.secondary.opacity(0.17), .clear],
+                                   center: UnitPoint(x: 0.5, y: 0.4), startRadius: 0,
+                                   endRadius: screen.size.height * 0.68)
+                    TimelineView(.animation(minimumInterval: 1.0 / 24,
+                                            paused: reduceMotion || !(session.hasLitEdges && session.hasPlaybackMotion))) { _ in
+                        let pulse = reduceMotion ? 0 : session.frame(at: ProcessInfo.processInfo.systemUptime).pulse
+                        CinemaRim(colors: session.glowColors, intensity: session.brightness * (0.75 + pulse * 0.25))
                     }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
-                if session.source != nil {
-                    Divider()
-                    Button("Отключить источник") { session.select(nil) }
-                }
-            } label: {
-                Label(session.source?.title ?? "Источник", systemImage: "music.note")
+
+                VStack(spacing: 0) {
+                    Spacer(minLength: 10)
+                    if session.showsLyrics {
+                        lyricStage.frame(maxWidth: 1050)
+                    } else if let track = session.currentTrack {
+                        AlbumStage(cover: session.trackCover, isDemo: session.isDemo,
+                                   trackTitle: track.metadata.title, fullBleed: true)
+                            .frame(width: side, height: side)
+                    } else {
+                        sourceStatus
+                    }
+
+                    if let track = session.currentTrack {
+                        VStack(spacing: 5) {
+                            Text(track.metadata.title)
+                                .font(.system(size: 23, weight: .semibold))
+                            Text(track.metadata.artist.isEmpty ? session.source?.title ?? "" : track.metadata.artist)
+                                .font(.system(size: 14)).foregroundStyle(.white.opacity(0.65))
+                        }
+                        .multilineTextAlignment(.center)
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(maxWidth: max(side, 350))
+                        .padding(.top, 16)
+                        .accessibilityElement(children: .combine)
+
+                        HStack(spacing: 12) {
+                            transportButton(.back, "gobackward.15", "Назад на 15 секунд")
+                            transportButton(.previous, "backward.end.fill", "Предыдущий трек")
+                            transportButton(.toggle, session.hasPlaybackMotion ? "pause.fill" : "play.fill",
+                                            session.hasPlaybackMotion ? "Пауза" : "Воспроизвести")
+                                .keyboardShortcut(.space, modifiers: [])
+                            transportButton(.next, "forward.end.fill", "Следующий трек")
+                            transportButton(.forward, "goforward.15", "Вперёд на 15 секунд")
+                        }
+                        .padding(.top, 18)
+                    }
+                    HStack(spacing: 10) {
+                        sourceMenu
+                        Button { session.setLyricsShown(!session.showsLyrics) } label: {
+                            Label(session.showsLyrics ? "Обложка" : "Текст", systemImage: session.showsLyrics ? "square.stack" : "text.quote")
+                        }
+                        Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
+                            .accessibilityLabel("Настройки подсветки").help("Настройки подсветки")
+                            .popover(isPresented: $showSettings, arrowEdge: .top) { settings }
+                        Button { session.toggleListening() } label: { Image(systemName: session.listeningState == .on ? "sun.max.fill" : "sun.max") }
+                            .accessibilityLabel(listeningAction).help(listeningAction)
+                        if session.currentTrack == nil || session.isDemo {
+                            Button(session.isDemo ? "Выйти из демо" : "Демо") { session.toggleDemo() }
+                        }
+                    }
                     .font(.system(size: 12, weight: .medium))
-                    .fixedSize()
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.white.opacity(0.72))
+                    .padding(.top, 17)
+                    Spacer(minLength: 20)
+                }
+                .padding(.horizontal, 30)
+                .padding(.top, 23)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.visible)
-            .fixedSize()
-            .accessibilityLabel("Источник текста")
-            .help("Выбрать Spotify, Apple Music или YouTube")
+            .overlay(alignment: .topTrailing) { fullScreenButton.padding(22) }
+        }
+        .alert("Управление плеером", isPresented: Binding(get: { session.transportIssue != nil },
+                set: { if !$0 { session.transportIssue = nil } })) {
+            Button("OK") { session.transportIssue = nil }
+        } message: { Text(session.transportIssue ?? "") }
+    }
+
+    private func transportButton(_ action: TransportAction, _ icon: String, _ title: String) -> some View {
+        let primary = action == .toggle
+        let unavailable = session.isDemo && (action == .previous || action == .next)
+        return Button { session.transport(action) } label: {
+            Image(systemName: icon)
+                .font(.system(size: primary ? 21 : 15, weight: .semibold))
+                .frame(width: primary ? 57 : 43, height: primary ? 57 : 43)
+                .contentShape(Circle())
+        }
+        .buttonStyle(TransportButtonStyle(primary: primary))
+        .disabled(unavailable || session.transportBusy)
+        .opacity(unavailable ? 0.35 : 1)
+        .accessibilityLabel(title)
+        .help(unavailable ? "В демо один трек" : title)
+    }
+
+    private var fullScreenButton: some View {
+        let title = session.isFullScreen ? "Выйти из полноэкранного режима" : "На весь экран"
+        return Button { session.toggleFullScreen?() } label: {
+            Image(systemName: session.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        }
+        .buttonStyle(QuietButtonStyle(accent: foreground))
+        .accessibilityLabel(title)
+        .help(title)
+    }
+
+    private var player: some View {
+        VStack(spacing: 0) {
+            toolbar
+            stage
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            footer
+        }
+        .background {
+            PlayerAtmosphere(color: session.artworkColors.secondary, hasTrack: session.currentTrack != nil)
+        }
+        .overlay {
+            if session.currentTrack != nil || session.hasLitEdges {
+                let reactsToAudio = session.listeningState == .on || (session.isDemo && session.isFollowingDemo)
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0,
+                                        paused: reduceMotion || !reactsToAudio)) { _ in
+                    let audio = session.frame(at: ProcessInfo.processInfo.systemUptime)
+                    WindowRim(colors: session.glowColors,
+                              strength: session.brightness * (0.39 + (reduceMotion ? 0 : audio.pulse * 0.53)))
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            Text("Lyreo")
+                .font(.system(size: 16, weight: .semibold, design: .serif))
+            Spacer(minLength: 12)
+            sourceMenu
+            fullScreenButton
 
             Button {
                 session.toggleDemo()
             } label: {
                 Label(session.isDemo ? "Выйти из демо" : "Демо",
                       systemImage: session.isDemo ? "stop.fill" : "play.fill")
-                    .font(.system(size: 12, weight: .semibold))
             }
-            .buttonStyle(QuietButtonStyle(accent: session.isDemo ? session.palette.accent : foreground))
-            .help(session.isDemo ? "Вернуться к выбранному источнику" : "Посмотреть анимацию на демотреке")
+            .buttonStyle(QuietButtonStyle(accent: session.isDemo ? accent : foreground))
+            .help(session.isDemo ? "Вернуться к выбранному источнику" : "Посмотреть Lyreo на демотреке")
+
+            Button {
+                session.toggleListening()
+            } label: {
+                Image(systemName: session.listeningState == .on ? "sun.max.fill" : "sun.max")
+            }
+            .buttonStyle(QuietButtonStyle(accent: session.hasLitEdges ? accent : foreground))
+            .accessibilityLabel(listeningAction)
+            .help(listeningAction)
 
             Button {
                 session.isPinned.toggle()
             } label: {
                 Image(systemName: session.isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.vertical, 2)
             }
-            .buttonStyle(QuietButtonStyle(accent: session.isPinned ? session.palette.accent : foreground))
+            .buttonStyle(QuietButtonStyle(accent: session.isPinned ? accent : foreground))
             .accessibilityLabel(session.isPinned ? "Открепить окно" : "Закрепить окно поверх других")
             .help(session.isPinned ? "Открепить окно" : "Поверх других окон")
 
@@ -90,7 +215,6 @@ struct PlayerView: View {
                 showSettings.toggle()
             } label: {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 15, weight: .medium))
             }
             .buttonStyle(QuietButtonStyle(accent: foreground))
             .accessibilityLabel("Настройки")
@@ -99,260 +223,215 @@ struct PlayerView: View {
                 settings
             }
         }
+        .font(.system(size: 12, weight: .medium))
         .padding(.leading, 82)
-        .padding(.trailing, 18)
+        .padding(.trailing, 22)
         .padding(.top, 5)
-        .frame(height: 56)
-        .background(ink)
+        .frame(height: 49)
     }
 
-    private var sidebar: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !session.hasPlaybackMotion && !session.hasLitEdges)) { _ in
-            let now = ProcessInfo.processInfo.systemUptime
-            let audio = session.frame(at: now)
-            let position = session.position(at: now)
-            let track = session.currentTrack
-            VStack(alignment: .leading, spacing: 0) {
-                DiscArtwork(palette: session.palette, energy: audio.level, active: track != nil)
-                    .frame(width: 188, height: 188)
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 25)
-                    .accessibilityHidden(true)
-
-                Text(track?.metadata.title ?? "Нет трека")
-                    .font(.system(size: 25, weight: .medium))
-                    .tracking(-0.7)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.78)
-                    .padding(.bottom, 6)
-                Text(track.map { $0.metadata.artist.isEmpty ? (session.source?.title ?? "") : $0.metadata.artist }
-                    ?? (session.source?.title ?? "Spotify, Apple Music или YouTube"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(muted)
-                    .lineLimit(2)
-                    .padding(.bottom, 19)
-
-                if let track {
-                    trackPosition(position, duration: track.duration)
-                } else {
-                    Capsule().fill(rule).frame(height: 3)
+    private var sourceMenu: some View {
+        Menu {
+            ForEach(PlayerSource.allCases) { source in
+                Button { session.select(source) } label: {
+                    if session.source == source {
+                        Label(source.title, systemImage: "checkmark")
+                    } else {
+                        Text(source.title)
+                    }
                 }
+            }
+            if session.source != nil {
+                Divider()
+                Button("Отключить источник") { session.select(nil) }
+            }
+        } label: {
+            Label(session.source?.title ?? "Источник", systemImage: "music.note")
+                .fixedSize()
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .fixedSize()
+        .accessibilityLabel("Источник")
+        .accessibilityValue(session.source?.title ?? "Источник не выбран")
+        .help("Выбрать Spotify, Apple Music или YouTube")
+    }
 
+    @ViewBuilder
+    private var stage: some View {
+        if session.showsLyrics {
+            lyricStage
+        } else if let track = session.currentTrack {
+            AlbumStage(cover: session.trackCover, isDemo: session.isDemo, trackTitle: track.metadata.title)
+        } else {
+            sourceStatus
+        }
+    }
+
+    @ViewBuilder
+    private var sourceStatus: some View {
+        if let source = session.source {
+            switch session.playerState {
+            case .automation:
+                notice("Разреши доступ к плееру",
+                       detail: "В разделе «Автоматизация» разреши Lyreo читать \(source.appName).") {
+                    action("Настройки доступа") { session.openPrivacySettings() }
+                    action("Проверить снова") { session.reconnect() }
+                }
+            case .browserSetting:
+                notice("Подключи вкладку YouTube", detail: source.browserHelp) {
+                    action("Проверить снова") { session.reconnect() }
+                }
+            case .closed:
+                notice("Открой \(source.appName)", detail: source.playbackHelp) {
+                    action("Открыть \(source.appName)") { session.openPlayer() }
+                }
+            case .connecting:
+                loading("Подключаем \(source.title)")
+            case .unavailable:
+                notice("Источник не ответил", detail: "Проверь, открыт ли плеер, и подключись снова.") {
+                    action("Подключить снова") { session.reconnect() }
+                }
+            default:
+                notice("Включи музыку", detail: source.playbackHelp) {}
+            }
+        } else {
+            notice("Включи музыку", detail: "Выбери плеер в меню «Источник» или открой демо.") {}
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 17) {
+            if let track = session.currentTrack {
+                trackIdentity(track)
+                    .frame(idealWidth: 210, maxWidth: 246, alignment: .leading)
+                    .layoutPriority(1)
+                trackProgress(track)
                 if session.isDemo {
                     Button {
                         session.toggleDemoPlayback()
                     } label: {
-                        Label(session.isFollowingDemo ? "Пауза" : "Продолжить",
-                              systemImage: session.isFollowingDemo ? "pause.fill" : "play.fill")
-                            .font(.system(size: 12, weight: .medium))
+                        Image(systemName: session.isFollowingDemo ? "pause.fill" : "play.fill")
                     }
                     .buttonStyle(QuietButtonStyle(accent: foreground))
-                    .padding(.top, 12)
+                    .accessibilityLabel(session.isFollowingDemo ? "Пауза демотрека" : "Воспроизвести демотрек")
+                    .help(session.isFollowingDemo ? "Пауза демотрека" : "Воспроизвести демотрек")
                 }
-
-                Spacer(minLength: 20)
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Rectangle().fill(rule).frame(height: 1).padding(.bottom, 4)
-                    HStack(spacing: 7) {
-                        Circle()
-                            .fill(session.hasLitEdges ? session.palette.accent : muted.opacity(0.6))
-                            .frame(width: 6, height: 6)
-                        Text(listeningLabel)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(muted)
-                    }
-
-                    Button { session.toggleListening() } label: {
-                        Label(listeningAction, systemImage: session.listeningState == .on ? "speaker.slash" : "waveform")
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                    .buttonStyle(FillButtonStyle(accent: session.palette.accent, filled: session.listeningState != .on))
-
-                    if case .failed(let error) = session.listeningState {
-                        Button("Настройки доступа") { session.openPrivacySettings(audio: true) }
-                            .buttonStyle(.link)
-                            .font(.system(size: 11))
-                            .help(error)
-                    }
-                }
+            } else {
+                Spacer(minLength: 0)
             }
-            .padding(22)
-            .padding(.top, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            Picker("Вид плеера", selection: Binding(get: { session.showsLyrics }, set: session.setLyricsShown)) {
+                Text("Обложка").tag(false)
+                Text("Текст").tag(true)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 151)
+            .accessibilityLabel("Вид плеера")
+            .help("Переключить обложку и текст песни")
+        }
+        .padding(.horizontal, 25)
+        .padding(.vertical, 12)
+        .frame(minHeight: 66)
+        .background {
+            Rectangle().fill(.black.opacity(0.18))
+                .overlay(alignment: .top) { Rectangle().fill(rule).frame(height: 1) }
         }
     }
 
-    private var listeningLabel: String {
-        switch session.listeningState {
-        case .off: session.isDemo ? "Подсветка в демо" : "Системный звук выключен"
-        case .connecting: "Подключение к системному звуку"
-        case .on: session.hasHeardAudio ? "Системный звук подключён" : "Ожидание системного звука"
-        case .failed: "Проверь доступ к системному звуку"
-        }
-    }
-
-    private var listeningAction: String {
-        switch session.listeningState {
-        case .off: "Включить подсветку"
-        case .connecting: "Отменить подключение"
-        case .on: "Выключить подсветку"
-        case .failed: "Повторить"
-        }
-    }
-
-    private func trackPosition(_ position: Double, duration: Double) -> some View {
-        VStack(spacing: 8) {
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.10))
-                    Capsule().fill(session.palette.accent)
-                        .frame(width: proxy.size.width * min(1, max(0, position / duration)))
+    private func trackIdentity(_ track: Track) -> some View {
+        HStack(spacing: 10) {
+            if session.showsLyrics {
+                AlbumThumbnail(cover: session.trackCover, isDemo: session.isDemo)
+                    .frame(width: 38, height: 38)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.metadata.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+                    .help(track.metadata.title)
+                let credit = track.metadata.artist.isEmpty ? session.source?.title : track.metadata.artist
+                if let credit {
+                    Text(credit)
+                        .font(.system(size: 12))
+                        .foregroundStyle(muted)
+                        .lineLimit(1)
+                        .help(credit)
                 }
             }
-            .frame(height: 3)
-            HStack {
-                Text(timeString(position))
-                Spacer()
-                Text(timeString(duration))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func trackProgress(_ track: Track) -> some View {
+        TimelineView(.animation(minimumInterval: 0.08, paused: !session.hasPlaybackMotion)) { _ in
+            let position = session.position(at: ProcessInfo.processInfo.systemUptime)
+            let elapsed = timeString(position)
+            let duration = timeString(track.duration)
+            HStack(spacing: 9) {
+                Text(elapsed)
+                GeometryReader { proxy in
+                    Capsule().fill(Color.white.opacity(0.14))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(accent)
+                                .frame(width: proxy.size.width * min(1, max(0, position / track.duration)))
+                        }
+                }
+                .frame(height: 3)
+                Text(duration)
             }
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
             .foregroundStyle(muted)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Позиция воспроизведения")
+            .accessibilityValue("\(elapsed) из \(duration)")
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Позиция воспроизведения")
-        .accessibilityValue("\(timeString(position)) из \(timeString(duration))")
     }
 
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: 17) {
-            Text("Подсветка")
-                .font(.headline)
-            HStack(spacing: 11) {
-                ForEach(GlowPalette.allCases) { choice in
-                    Button {
-                        session.palette = choice
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle().fill(choice.accent).frame(width: 10, height: 10)
-                            Text(choice.title)
-                        }
-                        .font(.system(size: 11, weight: .medium))
-                    }
-                    .buttonStyle(QuietButtonStyle(accent: session.palette == choice ? choice.accent : foreground))
-                    .accessibilityAddTraits(session.palette == choice ? .isSelected : [])
-                }
-            }
-            Slider(value: $session.brightness, in: 0.08...1) { Text("Яркость") }
-                .tint(session.palette.accent)
-            Slider(value: $session.sensitivity, in: 0...1) { Text("Чувствительность") }
-                .tint(session.palette.accent)
-            Divider()
+    private var lyricStage: some View {
+        let state = session.displayedLyrics
+        return VStack(spacing: 5) {
             HStack {
-                Slider(value: $session.offset, in: -8...8, step: 0.1) { Text("Сдвиг текста") }
-                    .tint(session.palette.accent)
-                Button {
-                    session.offset = 0
-                } label: {
-                    Text(String(format: "%+.1f с", session.offset))
-                        .font(.system(size: 11, design: .monospaced))
-                }
-                .buttonStyle(QuietButtonStyle(accent: foreground))
-                .help("Сбросить сдвиг")
-            }
-            Text("Увеличь сдвиг, если текст запаздывает.")
-                .font(.caption)
-                .foregroundStyle(muted)
-        }
-        .padding(19)
-        .frame(width: 320)
-        .background(panelTone)
-    }
-}
-
-private struct LyricStage: View {
-    @ObservedObject var session: OvertoneSession
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !session.hasPlaybackMotion && !session.hasLitEdges)) { _ in
-            let now = ProcessInfo.processInfo.systemUptime
-            let audio = session.frame(at: now)
-            let position = max(0, session.position(at: now) + session.offset)
-            let state = session.displayedLyrics
-
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Текст песни")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(foreground)
-                    Spacer(minLength: 8)
-                    if let label = state.modeLabel {
-                        HStack(spacing: 6) {
-                            Circle().fill(session.palette.accent).frame(width: 5, height: 5)
-                            Text(label)
-                        }
+                if let label = state.modeLabel {
+                    Text(label)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(muted)
-                    }
-                    styleMenu
                 }
-                .padding(.top, 22)
-                Spacer(minLength: 16)
-
-                if session.source != nil && !session.isDemo && session.playerState == .automation {
-                    message("Разреши доступ к плееру", icon: "lock", detail: "В разделе «Автоматизация» разреши Lyreo читать \(session.source?.appName ?? "плеер").") {
-                        action("Настройки доступа") { session.openPrivacySettings() }
-                        action("Проверить снова") { session.reconnect() }
-                    }
-                } else if session.source != nil && !session.isDemo && session.playerState == .browserSetting {
-                    message("Подключи вкладку YouTube", icon: "play.rectangle",
-                            detail: session.source?.browserHelp ?? "") {
-                        action("Проверить снова") { session.reconnect() }
-                    }
-                } else if session.source != nil && !session.isDemo && session.playerState == .closed {
-                    message("Открой \(session.source?.appName ?? "плеер")", icon: "play.circle",
-                            detail: session.source?.playbackHelp ?? "") {
-                        action("Открыть \(session.source?.appName ?? "плеер")") { session.openPlayer() }
-                    }
-                } else {
-                    content(state, position: position, pulse: session.hasPlaybackMotion ? audio.pulse : 0)
-                }
-                Spacer(minLength: 16)
-
-                HStack(spacing: 12) {
-                    Button {
-                        session.importLyrics()
-                    } label: {
-                        Label("Открыть .lrc", systemImage: "folder")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .buttonStyle(QuietButtonStyle(accent: muted))
-                    Spacer()
-                    switch state {
-                    case .timed(_, .catalog), .plain:
-                        Link("Текст из LRCLIB", destination: URL(string: "https://lrclib.net")!)
-                            .font(.system(size: 11))
-                            .foregroundStyle(muted)
-                    case .timed(_, .file):
-                        Text("Локальный файл")
-                            .font(.system(size: 11))
-                            .foregroundStyle(muted)
-                    default:
-                        EmptyView()
-                    }
-                }
-                .padding(.bottom, 23)
+                Spacer()
+                themeMenu
             }
-            .padding(.horizontal, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(alignment: .bottomTrailing) {
-                StageLight(palette: session.palette, energy: reduceMotion ? 0 : audio.pulse)
+            .padding(.top, 8)
+
+            lyricContent(state)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            HStack(spacing: 12) {
+                Button {
+                    session.importLyrics()
+                } label: {
+                    Label("Открыть .lrc", systemImage: "folder")
+                }
+                .buttonStyle(QuietButtonStyle(accent: foreground))
+                Spacer()
+                switch state {
+                case .timed(_, .catalog), .plain:
+                    Link("Текст из LRCLIB", destination: URL(string: "https://lrclib.net")!)
+                        .foregroundStyle(muted)
+                case .timed(_, .file):
+                    Text("Локальный файл").foregroundStyle(muted)
+                default:
+                    EmptyView()
+                }
             }
+            .font(.system(size: 11))
+            .padding(.bottom, 11)
         }
+        .padding(.horizontal, 34)
     }
 
-    private var styleMenu: some View {
+    private var themeMenu: some View {
         Menu {
             ForEach(LyricStyleGroup.allCases) { group in
                 Menu(group.title) {
@@ -369,6 +448,20 @@ private struct LyricStage: View {
                     }
                 }
             }
+            Divider()
+            Menu("Шрифт") {
+                ForEach(LyricTypeface.allCases) { typeface in
+                    Button {
+                        session.lyricTypeface = typeface
+                    } label: {
+                        if session.lyricTypeface == typeface {
+                            Label(typeface.title, systemImage: "checkmark")
+                        } else {
+                            Text(typeface.title)
+                        }
+                    }
+                }
+            }
         } label: {
             Label(session.lyricStyle.title, systemImage: "textformat")
                 .font(.system(size: 12, weight: .semibold))
@@ -377,175 +470,124 @@ private struct LyricStage: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.visible)
         .fixedSize()
-        .accessibilityLabel("Стиль текста")
+        .accessibilityLabel("Тема текста")
         .accessibilityValue(session.lyricStyle.title)
-        .help("Выбрать стиль текста")
+        .help("Выбрать тему или шрифт текста")
     }
-
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let cover = Self.cover {
-                Image(nsImage: cover)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: .infinity, maxHeight: 315)
-                    .accessibilityLabel("Обложка Lyreo")
-            }
-            Text("Выбери плеер в меню «Источник» или включи демо.")
-                .font(.system(size: 13))
-                .foregroundStyle(foreground.opacity(0.78))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private static let cover = Bundle.main.url(forResource: "LyreoCover", withExtension: "jpg")
-        .flatMap { NSImage(contentsOf: $0) }
 
     @ViewBuilder
-    private func content(_ state: LyricsState, position: Double, pulse: Double) -> some View {
+    private func lyricContent(_ state: LyricsState) -> some View {
         switch state {
         case .timed(let sheet, _):
-            LyricScene(frame: LyricFrame(sheet: sheet, position: position),
-                       style: session.lyricStyle, palette: session.palette, pulse: pulse, reduceMotion: reduceMotion)
+            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !session.hasPlaybackMotion)) { _ in
+                let now = ProcessInfo.processInfo.systemUptime
+                let position = max(0, session.position(at: now) + session.offset)
+                let pulse = session.hasPlaybackMotion ? session.frame(at: now).pulse : 0
+                LyricScene(frame: LyricFrame(sheet: sheet, position: position), style: session.lyricStyle,
+                           palette: session.glowColors, typeface: session.lyricTypeface,
+                           pulse: pulse, reduceMotion: reduceMotion)
+            }
+            .frame(maxWidth: 900)
         case .plain(let text):
             ScrollView {
                 Text(text)
-                    .font(.custom("Georgia", size: 24))
-                    .foregroundStyle(foreground)
+                    .font(session.lyricTypeface.font(size: 26, theme: .system(size: 26, design: .serif)))
                     .lineSpacing(7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
                     .textSelection(.enabled)
             }
-            .frame(maxHeight: 310)
+            .frame(maxWidth: 680)
         case .loading:
-            HStack(spacing: 11) {
-                ProgressView().controlSize(.small)
-                Text("Ищем текст для этого трека")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(muted)
-            }
+            loading("Ищем текст для этого трека")
         case .missing:
-            message("Текст не нашёлся", icon: "text.alignleft",
-                    detail: "Можно открыть свой файл .lrc с таймингами для этой версии песни.") {}
+            notice("Текст не нашёлся", detail: "Открой свой файл .lrc для этой версии песни.") {}
         case .instrumental:
-            message("Инструментальный трек", icon: "music.note",
-                    detail: "Подсветка продолжает реагировать на звук.") {}
+            notice("Инструментальный трек", detail: nil) {}
         case .unavailable:
-            message("LRCLIB не ответил", icon: "network.slash",
-                    detail: "Повтори поиск или открой локальный файл с текстом.") {
+            notice("LRCLIB не ответил", detail: "Повтори поиск или открой локальный файл с текстом.") {
                 action("Повторить поиск") { session.reloadLyrics() }
             }
         case .empty:
-            if session.playerState == .connecting, session.source != nil {
-                HStack(spacing: 11) {
-                    ProgressView().controlSize(.small)
-                    Text("Подключаем \(session.source?.title ?? "источник")")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(muted)
-                }
-            } else if session.playerState == .unavailable, session.source != nil {
-                message("Источник не ответил", icon: "wifi.slash",
-                        detail: "Проверь, открыт ли плеер, и подключись снова.") {
-                    action("Подключить снова") { session.reconnect() }
-                }
-            } else if session.source == nil {
-                welcome
-            } else {
-                message("Включи музыку", icon: "music.note", detail: session.source?.playbackHelp ?? "") {}
-            }
+            sourceStatus
         }
     }
 
-    private func message<Actions: View>(_ title: String, icon: String, detail: String,
-                                        @ViewBuilder actions: () -> Actions) -> some View {
+    private var listeningAction: String {
+        switch session.listeningState {
+        case .off: "Включить подсветку экрана"
+        case .connecting: "Отменить подключение к системному звуку"
+        case .on: "Выключить подсветку экрана"
+        case .failed: "Повторить подключение к системному звуку"
+        }
+    }
+
+    private var settings: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: icon)
-                .font(.system(size: 21, weight: .medium))
-                .foregroundStyle(session.palette.accent)
-                .accessibilityHidden(true)
+            Text("Подсветка").font(.headline)
+            Picker("Цвет", selection: $session.palette) {
+                ForEach(GlowPalette.allCases) { choice in
+                    Text(choice.title).tag(choice)
+                }
+            }
+            Slider(value: $session.brightness, in: 0.08...1) { Text("Яркость") }
+                .tint(accent)
+            Slider(value: $session.sensitivity, in: 0...1) { Text("Чувствительность") }
+                .tint(accent)
+            if case .failed(let error) = session.listeningState {
+                Button("Настройки доступа к звуку") { session.openPrivacySettings(audio: true) }
+                    .buttonStyle(.link)
+                    .help(error)
+            }
+            Divider()
+            HStack {
+                Slider(value: $session.offset, in: -8...8, step: 0.1) { Text("Сдвиг текста") }
+                    .tint(accent)
+                    .help("Увеличь сдвиг, если текст запаздывает.")
+                Button {
+                    session.offset = 0
+                } label: {
+                    Text(String(format: "%+.1f с", session.offset)).monospacedDigit()
+                }
+                .buttonStyle(QuietButtonStyle(accent: foreground))
+                .accessibilityLabel("Сбросить сдвиг")
+            }
+        }
+        .padding(19)
+        .frame(width: 310)
+    }
+
+    private func loading(_ title: String) -> some View {
+        HStack(spacing: 9) {
+            ProgressView().controlSize(.small)
+            Text(title).font(.system(size: 13)).foregroundStyle(muted)
+        }
+    }
+
+    private func notice<Actions: View>(_ title: String, detail: String?,
+                                       @ViewBuilder actions: () -> Actions) -> some View {
+        VStack(spacing: 12) {
             Text(title)
-                .font(.custom("Georgia", size: 42, relativeTo: .largeTitle))
-                .tracking(-1.45)
-                .foregroundStyle(foreground)
-                .lineLimit(3)
-                .minimumScaleFactor(0.75)
+                .font(.system(size: 35, weight: .medium, design: .serif))
+                .tracking(-0.6)
                 .accessibilityAddTraits(.isHeader)
-            Text(detail)
-                .font(.system(size: 13))
-                .foregroundStyle(muted)
-                .lineSpacing(4)
-                .frame(maxWidth: 380, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(muted)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8, content: actions)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 440)
+        .padding(.horizontal, 24)
     }
 
     private func action(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .buttonStyle(QuietButtonStyle(accent: session.palette.accent))
-    }
-}
-
-private struct StageLight: View {
-    let palette: GlowPalette
-    let energy: Double
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                Color(red: 0.079, green: 0.065, blue: 0.085)
-                RadialGradient(colors: [palette.secondary.opacity(0.16 + energy * 0.08), .clear],
-                               center: UnitPoint(x: 0.86, y: 0.78),
-                               startRadius: 12, endRadius: geometry.size.width * 0.93)
-                RadialGradient(colors: [palette.accent.opacity(0.13), .clear],
-                               center: UnitPoint(x: 0.12, y: 1.03),
-                               startRadius: 6, endRadius: geometry.size.width * 0.68)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct DiscArtwork: View {
-    let palette: GlowPalette
-    let energy: Double
-    let active: Bool
-
-    var body: some View {
-        Canvas { context, size in
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = min(size.width, size.height) / 2 - 2
-            let scale = active ? 1.0 : 0.64
-            let disk = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
-                                               width: radius * 2, height: radius * 2))
-            context.fill(disk, with: .linearGradient(
-                Gradient(colors: [palette.secondary.opacity(0.13 * scale), ink, ink]),
-                startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
-            for index in 0..<23 {
-                let ring = radius - Double(index) * 3.1
-                let outline = Path(ellipseIn: CGRect(x: center.x - ring, y: center.y - ring,
-                                                       width: ring * 2, height: ring * 2))
-                let opacity = index.isMultiple(of: 5) ? 0.24 + energy * 0.14 : 0.07
-                context.stroke(outline, with: .color(palette.secondary.opacity(opacity * scale)), lineWidth: 0.75)
-            }
-
-            let label = Path(ellipseIn: CGRect(x: center.x - 25, y: center.y - 25, width: 50, height: 50))
-            context.fill(label, with: .linearGradient(Gradient(colors: [palette.secondary, palette.accent]),
-                startPoint: CGPoint(x: center.x - 28, y: center.y - 24),
-                endPoint: CGPoint(x: center.x + 28, y: center.y + 24)))
-            let hole = Path(ellipseIn: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6))
-            context.fill(hole, with: .color(ink))
-
-            var arc = Path()
-            arc.addArc(center: center, radius: radius - 10, startAngle: .degrees(206), endAngle: .degrees(285), clockwise: false)
-            context.stroke(arc, with: .color(palette.accent.opacity((0.56 + energy * 0.33) * scale)),
-                           style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-        }
+            .buttonStyle(QuietButtonStyle(accent: accent))
     }
 }
 
@@ -556,26 +598,9 @@ private struct QuietButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(accent)
             .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(Color.white.opacity(configuration.isPressed ? 0.12 : 0.048),
+            .frame(minHeight: 29)
+            .background(Color.white.opacity(configuration.isPressed ? 0.14 : 0.055),
                         in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
-    }
-}
-
-private struct FillButtonStyle: ButtonStyle {
-    let accent: Color
-    let filled: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(filled ? ink : foreground)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 13)
-            .background(filled ? accent.opacity(configuration.isPressed ? 0.79 : 1) :
-                            Color.white.opacity(configuration.isPressed ? 0.13 : 0.073),
-                        in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
     }
 }
@@ -583,4 +608,14 @@ private struct FillButtonStyle: ButtonStyle {
 private func timeString(_ value: Double) -> String {
     let seconds = Int(min(360_000, max(0, value)))
     return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
+}
+
+private struct TransportButtonStyle: ButtonStyle {
+    let primary: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white.opacity(primary ? 1 : 0.86))
+            .background(.white.opacity(configuration.isPressed ? 0.26 : primary ? 0.16 : 0.095), in: Circle())
+            .overlay { Circle().strokeBorder(.white.opacity(0.075), lineWidth: 1) }
+    }
 }

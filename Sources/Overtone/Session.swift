@@ -18,10 +18,16 @@ final class OvertoneSession: ObservableObject {
     @Published private(set) var hasHeardAudio = false
     @Published private(set) var isDemo = false
     @Published private(set) var isFollowingDemo = true
+    @Published private(set) var isLaunching = true
+    @Published private(set) var showsLyrics = false
+    @Published private var sourceCover: TrackCover?
     @Published var importIssue: String?
     @Published var offset: Double = 0
     @Published var lyricStyle: LyricStyle = .nocturne {
         didSet { UserDefaults.standard.set(lyricStyle.rawValue, forKey: "lyricStyle") }
+    }
+    @Published var lyricTypeface: LyricTypeface = .theme {
+        didSet { UserDefaults.standard.set(lyricTypeface.rawValue, forKey: "lyricTypeface") }
     }
     @Published var brightness: Double = 0.72 {
         didSet { UserDefaults.standard.set(brightness, forKey: "brightness") }
@@ -29,13 +35,17 @@ final class OvertoneSession: ObservableObject {
     @Published var sensitivity: Double = 0.55 {
         didSet { UserDefaults.standard.set(sensitivity, forKey: "sensitivity") }
     }
-    @Published var palette: GlowPalette = .ember {
+    @Published var palette: GlowPalette = .artwork {
         didSet { UserDefaults.standard.set(palette.rawValue, forKey: "palette") }
     }
     @Published var isPinned = false {
         didSet { pinWindow?(isPinned) }
     }
 
+    @Published var isFullScreen = false
+    @Published private(set) var transportBusy = false
+    @Published var transportIssue: String?
+    var toggleFullScreen: (() -> Void)?
     var pinWindow: ((Bool) -> Void)?
 
     private let glow = EdgeGlow()
@@ -46,6 +56,8 @@ final class OvertoneSession: ObservableObject {
     private var renderTimer: Timer?
     private var playerTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
+    private var artworkTask: Task<Void, Never>?
+    private var artworkReference: TrackArtwork?
     private var manualLyrics: [String: LyricSheet] = [:]
     private var pendingImport: LyricSheet?
     private var lastResult: (track: Track, state: LyricsState)?
@@ -56,6 +68,9 @@ final class OvertoneSession: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         lyricStyle = LyricStyle.restore(defaults.string(forKey: "lyricStyle"))
+        if let value = defaults.string(forKey: "lyricTypeface"), let typeface = LyricTypeface(rawValue: value) {
+            lyricTypeface = typeface
+        }
         if let level = defaults.object(forKey: "brightness") as? Double, level.isFinite {
             brightness = min(1, max(0.08, level))
         }
@@ -68,6 +83,17 @@ final class OvertoneSession: ObservableObject {
     }
 
     var currentTrack: Track? { isDemo ? OvertoneDemo.track : playback?.track }
+    var trackCover: TrackCover? { isDemo ? nil : sourceCover }
+
+    var glowColors: GlowColors { palette == .artwork ? artworkColors : palette.colors }
+
+    var artworkColors: GlowColors {
+        if isDemo {
+            return GlowColors(base: NSColor(srgbRed: 0.43, green: 0.72, blue: 0.71, alpha: 1),
+                              highlight: NSColor(srgbRed: 0.96, green: 0.71, blue: 0.39, alpha: 1))
+        }
+        return sourceCover?.colors ?? GlowPalette.ember.colors
+    }
 
     var displayedLyrics: LyricsState {
         if isDemo, let sheet = OvertoneDemo.lyrics { return .timed(sheet, .demo) }
@@ -81,6 +107,25 @@ final class OvertoneSession: ObservableObject {
     var hasLitEdges: Bool {
         if case .on = listeningState { return true }
         return isDemo
+    }
+
+    func finishLaunch() { isLaunching = false }
+
+    func restoreSource() {
+        if let name = UserDefaults.standard.string(forKey: "playerSource"), let source = PlayerSource(rawValue: name) {
+            select(source)
+        }
+    }
+
+    func setLyricsShown(_ isShown: Bool) {
+        guard showsLyrics != isShown else { return }
+        showsLyrics = isShown
+        if isShown, let track = playback?.track, case .empty = lyrics {
+            loadLyrics(for: track)
+        } else if !isShown, case .loading = lyrics {
+            lyricsTask?.cancel()
+            lyrics = .empty
+        }
     }
 
     func position(at uptime: TimeInterval) -> Double {
@@ -131,7 +176,9 @@ final class OvertoneSession: ObservableObject {
         if isDemo { stopDemo() }
         playerTask?.cancel()
         lyricsTask?.cancel()
+        showCover(for: nil)
         source = newSource
+        UserDefaults.standard.set(newSource?.rawValue, forKey: "playerSource")
         playback = nil
         lyrics = .empty
         offset = 0
@@ -168,12 +215,14 @@ final class OvertoneSession: ObservableObject {
                 lyricsTask?.cancel()
                 playback = nil
                 lyrics = .empty
+                showCover(for: nil)
             }
             return
         }
 
         let previous = playback?.track
         playback = next
+        showCover(for: next.track.artwork)
         if previous?.id != next.track.id {
             offset = 0
             if let pendingImport {
@@ -184,14 +233,31 @@ final class OvertoneSession: ObservableObject {
         let changedMetadata = previous?.metadata != next.track.metadata
             || abs((previous?.duration ?? 0) - next.track.duration) > 1
         if previous?.id != next.track.id || changedMetadata {
-            loadLyrics(for: next.track, bypassCache: changedMetadata && previous?.id == next.track.id)
+            lyricsTask?.cancel()
+            lyrics = .empty
+            if showsLyrics {
+                loadLyrics(for: next.track, bypassCache: changedMetadata && previous?.id == next.track.id)
+            }
+        }
+    }
+
+    private func showCover(for reference: TrackArtwork?) {
+        guard artworkReference != reference else { return }
+        artworkReference = reference
+        artworkTask?.cancel()
+        sourceCover = nil
+        guard let reference else { return }
+        artworkTask = Task { [weak self] in
+            let image = await TrackCover.read(reference)
+            guard !Task.isCancelled, let self, self.artworkReference == reference else { return }
+            self.sourceCover = image
         }
     }
 
     private func loadLyrics(for track: Track, bypassCache: Bool = false) {
         lyricsTask?.cancel()
         if let imported = manualLyrics[track.id] {
-            lyrics = .timed(imported, .file)
+            lyrics = .timed(imported.estimatingWordTimings(trackDuration: track.duration), .file)
             return
         }
         if !bypassCache, let lastResult, lastResult.track.id == track.id,
@@ -201,8 +267,11 @@ final class OvertoneSession: ObservableObject {
         }
         lyrics = .loading
         lyricsTask = Task { [weak self, catalog] in
-            let result = await catalog.find(track)
+            var result = await catalog.find(track)
             guard !Task.isCancelled, let self, self.playback?.track.id == track.id else { return }
+            if case .timed(let sheet, let origin) = result {
+                result = .timed(sheet.estimatingWordTimings(trackDuration: track.duration), origin)
+            }
             self.lyrics = result
             switch result {
             case .unavailable, .missing: break
@@ -235,7 +304,7 @@ final class OvertoneSession: ObservableObject {
         if let track = playback?.track, !isDemo {
             lyricsTask?.cancel()
             rememberImport(sheet, for: track)
-            lyrics = .timed(sheet, .file)
+            lyrics = .timed(sheet.estimatingWordTimings(trackDuration: track.duration), .file)
             offset = 0
         } else {
             pendingImport = sheet
@@ -258,15 +327,15 @@ final class OvertoneSession: ObservableObject {
     func startDemo(silentPreview: Bool = false) {
         guard !isDemo else { return }
         isDemo = true
-        isFollowingDemo = true
-        demoPausedPosition = 0
         let start: Double = silentPreview ? 5.47 : 0
+        isFollowingDemo = !silentPreview
+        demoPausedPosition = start
         if !silentPreview {
             demonstration = OvertoneDemo.makePlayer()
             if demonstration?.play() != true { demonstration = nil }
         }
-        demoAnchor = PlaybackClock(position: start, duration: OvertoneDemo.duration,
-                                   rate: silentPreview ? 0 : 1, receivedAt: ProcessInfo.processInfo.systemUptime)
+        demoAnchor = silentPreview ? nil : PlaybackClock(position: start, duration: OvertoneDemo.duration,
+                                                        rate: 1, receivedAt: ProcessInfo.processInfo.systemUptime)
         updateRenderTimer()
     }
 
@@ -284,6 +353,35 @@ final class OvertoneSession: ObservableObject {
         }
         isFollowingDemo.toggle()
         updateRenderTimer()
+    }
+
+    func transport(_ action: TransportAction) {
+        if isDemo {
+            switch action {
+            case .toggle: toggleDemoPlayback()
+            case .back, .forward:
+                let now = ProcessInfo.processInfo.systemUptime
+                let target = min(OvertoneDemo.duration - 0.01, max(0, position(at: now) + (action == .forward ? 15 : -15)))
+                objectWillChange.send()
+                demonstration?.currentTime = target
+                demoPausedPosition = target
+                demoAnchor = isFollowingDemo ? PlaybackClock(position: target, duration: OvertoneDemo.duration,
+                                                            rate: 1, receivedAt: now) : nil
+            case .previous, .next: break
+            }
+            return
+        }
+        guard !transportBusy, let source, let track = playback?.track else { return }
+        transportBusy = true
+        Task {
+            let accepted = await PlaybackReader.send(action, to: source, track: track)
+            transportBusy = false
+            guard self.source == source, !isDemo else { return }
+            if !accepted, playback?.track.id == track.id {
+                transportIssue = "Плеер не выполнил команду. Проверь очередь и доступ к источнику."
+            }
+            reconnect()
+        }
     }
 
     func stopDemo() {
@@ -321,7 +419,7 @@ final class OvertoneSession: ObservableObject {
         let response = 0.42 + sensitivity * 1.27
         let level = AudioFrame(level: raw.level * response, bass: raw.bass * response, pulse: raw.pulse * response)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        glow.render(frame: level, uptime: uptime, intensity: brightness, palette: palette, reduceMotion: reduceMotion)
+        glow.render(frame: level, uptime: uptime, intensity: brightness, colors: glowColors, reduceMotion: reduceMotion)
     }
 
     func openPlayer() {
@@ -343,6 +441,7 @@ final class OvertoneSession: ObservableObject {
     func tearDown() {
         playerTask?.cancel()
         lyricsTask?.cancel()
+        artworkTask?.cancel()
         captureRequest = nil
         capture = nil
         stopDemo()

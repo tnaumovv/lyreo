@@ -4,7 +4,7 @@ struct LyricOrnament: View {
     enum Motif { case wave, orbit, aperture, projector, stars, planes, prism, horizon }
 
     let motif: Motif
-    let palette: GlowPalette
+    let palette: GlowColors
     let pulse: Double
     let time: Double
     let progress: Double

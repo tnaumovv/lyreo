@@ -1,5 +1,21 @@
 import Foundation
 
+enum LyricTypeface: String, CaseIterable, Identifiable {
+    case theme, serif, sans, rounded, monospaced
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .theme: "Шрифт темы"
+        case .serif: "С засечками"
+        case .sans: "Без засечек"
+        case .rounded: "Скруглённый"
+        case .monospaced: "Моноширинный"
+        }
+    }
+}
+
 enum LyricStyle: String, CaseIterable, Identifiable {
     case nocturne, chorus, cascade, solo, runningOrder, callAndResponse
     case swell, downbeat, tide, typewriter, fold

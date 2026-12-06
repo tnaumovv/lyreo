@@ -23,11 +23,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installStatusMenu()
+        session.toggleFullScreen = { [weak self] in self?.window?.toggleFullScreen(nil) }
         session.pinWindow = { [weak self] pinned in self?.window?.level = pinned ? .floating : .normal }
         if CommandLine.arguments.contains("--demo-preview") {
             session.startDemo(silentPreview: true)
+        } else {
+            session.restoreSource()
         }
         openWindow()
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1100))
+            self?.session.finishLaunch()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -36,6 +43,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     func applicationWillTerminate(_ notification: Notification) { session.tearDown() }
+
+    func windowDidEnterFullScreen(_ notification: Notification) { session.isFullScreen = true }
+    func windowDidExitFullScreen(_ notification: Notification) { session.isFullScreen = false }
 
     func windowWillClose(_ notification: Notification) {
         if session.isDemo { session.stopDemo() }

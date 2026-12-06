@@ -5,7 +5,8 @@ import SwiftUI
 struct LyricScene: View {
     let frame: LyricFrame
     let style: LyricStyle
-    let palette: GlowPalette
+    let palette: GlowColors
+    let typeface: LyricTypeface
     let pulse: Double
     let reduceMotion: Bool
 
@@ -40,7 +41,7 @@ struct LyricScene: View {
     private func composition(_ current: LyricLine, unit: Double) -> some View {
         switch style {
         case .nocturne:
-            stack(current, size: 51 * unit, context: 19 * unit, alignment: .leading)
+            stack(current, size: 54 * unit, context: 20 * unit, alignment: .center)
                 .offset(y: 8 * arrival)
                 .opacity(1 - 0.12 * arrival)
         case .chorus:
@@ -62,7 +63,8 @@ struct LyricScene: View {
             VStack(spacing: 15 * unit) {
                 if let word = frame.currentWord ?? current.words.last(where: { $0.start <= frame.position }) {
                     Text(word.text.trimmingCharacters(in: .whitespaces))
-                        .font(.system(size: 88 * unit, weight: .heavy))
+                        .font(typeface.font(size: 88 * unit, weight: .heavy,
+                                           theme: .system(size: 88 * unit, weight: .heavy)))
                         .foregroundStyle(cream)
                         .lineLimit(1)
                         .minimumScaleFactor(0.38)
@@ -362,9 +364,10 @@ struct LyricScene: View {
 
     private func line(_ lyric: LyricLine, size: Double, font: Face = .serif, weight: Font.Weight = .regular,
                       alignment: Alignment = .leading, emphasis: Emphasis = .normal, ink: Color? = nil) -> some View {
-        Text(styled(lyric, emphasis: emphasis, ink: ink ?? cream))
-            .font(font.font(size, weight))
-            .tracking(-size * (font == .mono ? 0 : 0.019))
+        let fixedWidth = typeface == .monospaced || (typeface == .theme && font == .mono)
+        return Text(styled(lyric, emphasis: emphasis, ink: ink ?? cream))
+            .font(typeface.font(size: size, weight: weight, theme: font.font(size, weight)))
+            .tracking(fixedWidth ? 0 : -size * 0.019)
             .lineSpacing(3)
             .lineLimit(4)
             .minimumScaleFactor(0.43)
@@ -376,7 +379,7 @@ struct LyricScene: View {
     private func neighbor(_ lyric: LyricLine?, size: Double, opacity: Double, alignment: Alignment,
                           font: Face = .serif, ink: Color? = nil) -> some View {
         Text(lyric?.text ?? "")
-            .font(font.font(size, .regular))
+            .font(typeface.font(size: size, theme: font.font(size, .regular)))
             .foregroundStyle((ink ?? cream).opacity(opacity))
             .lineLimit(2)
             .minimumScaleFactor(0.67)
@@ -387,7 +390,7 @@ struct LyricScene: View {
 
     private func shadowText(_ text: String, size: Double, opacity: Double) -> some View {
         Text(text)
-            .font(.system(size: size, weight: .regular, design: .serif))
+            .font(typeface.font(size: size, theme: .system(size: size, design: .serif)))
             .foregroundStyle(accent.opacity(opacity))
             .lineLimit(4)
             .minimumScaleFactor(0.43)
@@ -396,7 +399,7 @@ struct LyricScene: View {
 
     private func styled(_ lyric: LyricLine, emphasis: Emphasis, ink: Color) -> AttributedString {
         let paperAccent = NSColor(srgbRed: 0.52, green: 0.20, blue: 0.13, alpha: 1)
-        let highlight = emphasis == .paper ? paperAccent : palette.colors.1
+        let highlight = emphasis == .paper ? paperAccent : palette.highlight
         guard !lyric.words.isEmpty else {
             var line = AttributedString(lyric.text)
             line.foregroundColor = ink
@@ -500,6 +503,18 @@ struct LyricScene: View {
             case .italic: .system(size: size, weight: weight, design: .serif).italic()
             case .mono: .system(size: size, weight: weight, design: .monospaced)
             }
+        }
+    }
+}
+
+extension LyricTypeface {
+    func font(size: Double, weight: Font.Weight = .regular, theme: Font) -> Font {
+        switch self {
+        case .theme: theme
+        case .serif: .system(size: size, weight: weight, design: .serif)
+        case .sans: .system(size: size, weight: weight)
+        case .rounded: .system(size: size, weight: weight, design: .rounded)
+        case .monospaced: .system(size: size, weight: weight, design: .monospaced)
         }
     }
 }
