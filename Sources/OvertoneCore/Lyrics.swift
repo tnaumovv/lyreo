@@ -5,6 +5,7 @@ struct LyricWord {
     let text: String
     let start: Double
     let end: Double
+    var isEstimated = false
 
     func progress(at position: Double) -> Double {
         guard position >= start else { return 0 }
@@ -22,6 +23,7 @@ struct LyricLine {
 struct LyricSheet {
     let lines: [LyricLine]
     var hasWordTimings: Bool { lines.contains { !$0.words.isEmpty } }
+    var hasEstimatedWordTimings: Bool { lines.contains { $0.words.contains(where: \.isEstimated) } }
 
     init?(lines: [LyricLine]) {
         guard lines.contains(where: { !$0.text.isEmpty }) else { return nil }
@@ -55,7 +57,36 @@ struct LyricSheet {
         return nil
     }
 
+    func estimatingWordTimings(trackDuration: Double) -> LyricSheet {
+        guard trackDuration.isFinite, trackDuration > 0 else { return self }
+        var result = lines
+        for index in result.indices {
+            let line = result[index]
+            guard line.words.isEmpty, !line.text.isEmpty else { continue }
+            let boundary = index + 1 < lines.count ? lines[index + 1].start : trackDuration
+            let end = min(line.end ?? boundary, trackDuration, line.start + 6)
+            guard end - line.start >= 0.35 else { continue }
+
+            let tokens = Self.tokenPattern.matches(in: line.text,
+                range: NSRange(line.text.startIndex..., in: line.text)).compactMap {
+                    Range($0.range, in: line.text).map { String(line.text[$0]) }
+                }
+            guard tokens.count > 1, tokens.joined() == line.text else { continue }
+            let lengths = tokens.map { max(1, $0.trimmingCharacters(in: .whitespaces).count) }
+            let secondsPerCharacter = (end - line.start) / Double(lengths.reduce(0, +))
+            var start = line.start
+            result[index].words = tokens.enumerated().map { wordIndex, token in
+                let next = wordIndex == tokens.count - 1 ? end : start + Double(lengths[wordIndex]) * secondsPerCharacter
+                let word = LyricWord(text: token, start: start, end: next, isEstimated: true)
+                start = next
+                return word
+            }
+        }
+        return LyricSheet(lines: result) ?? self
+    }
+
     private static let timestampPattern = #"(\d{1,4}):([0-5]\d)(?:[.:](\d{1,3}))?"#
+    private static let tokenPattern = try! NSRegularExpression(pattern: #"\S+\s*"#)
     private static let lineTime = try! NSRegularExpression(pattern: #"^\["# + timestampPattern + #"\]"#)
     private static let wordTime = try! NSRegularExpression(pattern: #"<"# + timestampPattern + #">"#)
     private static let offsetPattern = try! NSRegularExpression(pattern: #"(?i)\[offset:\s*([+-]?\d+)\s*\]"#)

@@ -12,7 +12,8 @@ enum LyricsState {
 
     var modeLabel: String? {
         switch self {
-        case .timed(let sheet, _): sheet.hasWordTimings ? "По словам" : "По строкам"
+        case .timed(let sheet, _):
+            sheet.hasEstimatedWordTimings ? "Тайминг по строкам" : (sheet.hasWordTimings ? "По словам" : "По строкам")
         case .plain: "Без тайминга"
         default: nil
         }

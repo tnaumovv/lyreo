@@ -48,4 +48,22 @@ enum LyricPresentationTests {
         try equal(outro.previous?.text, "Тихий свет")
         try equal(LyricFrame(sheet: sheet, position: 1.05).currentWord?.text, "Город ")
     }
+
+    static func estimatesWordsOnlyInUntimedLines() throws {
+        let original = try unwrap(LyricSheet.parseLRC("""
+            [00:01.00]Тихий  город
+            [00:03.00]
+            [00:05.00]<00:05.00>Тёплый <00:05.50>свет<00:06.30>
+            [00:07.00]Ещё одна строка
+            """))
+        let timed = original.estimatingWordTimings(trackDuration: 9)
+        try equal(timed.hasEstimatedWordTimings, true)
+        try equal(timed.lines[0].words.map(\.text).joined(), "Тихий  город")
+        try equal(LyricFrame(sheet: timed, position: 2.33).currentWord?.text, "город")
+        try isNil(LyricFrame(sheet: timed, position: 3.3).active)
+        try equal(timed.lines[2].words.first?.end, 5.5)
+        try equal(timed.lines[2].words.first?.isEstimated, false)
+        try equal(timed.lines[3].words.last?.end, 9)
+        try equal(original.lines[0].words.count, 0)
+    }
 }
