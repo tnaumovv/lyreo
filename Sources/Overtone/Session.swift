@@ -20,6 +20,9 @@ final class OvertoneSession: ObservableObject {
     @Published private(set) var isFollowingDemo = true
     @Published var importIssue: String?
     @Published var offset: Double = 0
+    @Published var lyricStyle: LyricStyle = .nocturne {
+        didSet { UserDefaults.standard.set(lyricStyle.rawValue, forKey: "lyricStyle") }
+    }
     @Published var brightness: Double = 0.72 {
         didSet { UserDefaults.standard.set(brightness, forKey: "brightness") }
     }
@@ -52,6 +55,7 @@ final class OvertoneSession: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
+        lyricStyle = LyricStyle.restore(defaults.string(forKey: "lyricStyle"))
         if let level = defaults.object(forKey: "brightness") as? Double, level.isFinite {
             brightness = min(1, max(0.08, level))
         }

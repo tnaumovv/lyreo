@@ -30,7 +30,7 @@ struct LyricSheet {
         }.map(\.element)
     }
 
-    func activeIndex(at position: Double) -> Int? {
+    func firstIndex(after position: Double) -> Int {
         var left = 0
         var right = lines.count
         while left < right {
@@ -41,6 +41,11 @@ struct LyricSheet {
                 right = middle
             }
         }
+        return left
+    }
+
+    func activeIndex(at position: Double) -> Int? {
+        let left = firstIndex(after: position)
         guard left > 0 else { return nil }
         for index in (0..<left).reversed() {
             if lines[index].end.map({ position < $0 }) ?? (index == left - 1) {

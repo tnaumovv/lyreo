@@ -48,9 +48,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered, defer: false)
             window.delegate = self
-            window.title = "Обертон"
+            window.title = "Lyreo"
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
+            window.collectionBehavior.insert(.fullScreenPrimary)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: .darkAqua)
             window.backgroundColor = NSColor(srgbRed: 0.065, green: 0.059, blue: 0.071, alpha: 1)
@@ -90,13 +91,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     private func installStatusMenu() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "waveform.path", accessibilityDescription: "Обертон")
+        item.button?.image = NSImage(systemSymbolName: "waveform.path", accessibilityDescription: "Lyreo")
         item.button?.imagePosition = .imageOnly
-        item.button?.toolTip = "Обертон"
+        item.button?.toolTip = "Lyreo"
 
-        let menu = NSMenu(title: "Обертон")
+        let menu = NSMenu(title: "Lyreo")
         menu.delegate = self
-        let open = NSMenuItem(title: "Открыть Обертон", action: #selector(openWindow), keyEquivalent: "")
+        let open = NSMenuItem(title: "Открыть Lyreo", action: #selector(openWindow), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
         let glow = NSMenuItem(title: "Включить подсветку", action: #selector(toggleGlow), keyEquivalent: "")

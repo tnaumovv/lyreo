@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ru</string>
 	<key>CFBundleDisplayName</key>
-	<string>Обертон</string>
+	<string>Lyreo</string>
 	<key>CFBundleExecutable</key>
 	<string>Overtone</string>
 	<key>CFBundleIconFile</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Overtone</string>
+	<string>Lyreo</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -29,9 +29,9 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Обертон читает название и позицию песни в выбранном плеере, чтобы показать текст в такт.</string>
+	<string>Lyreo читает название и позицию песни в выбранном плеере, чтобы показать текст в такт.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Обертон анализирует системный звук на твоём Mac, чтобы края экрана светились в такт музыке.</string>
+	<string>Lyreo анализирует системный звук на твоём Mac, чтобы края экрана светились в такт музыке.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

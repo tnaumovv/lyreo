@@ -4,7 +4,7 @@ import Foundation
 enum OvertoneDemo {
     static let duration = 27.2
     static let beat = 0.68
-    static let metadata = TrackMetadata(title: "Тёплый шум", artist: "Обертон · демо", album: "")
+    static let metadata = TrackMetadata(title: "Тёплый шум", artist: "Lyreo · демо", album: "")
     static let track = Track(id: "demo", metadata: metadata, duration: duration)
     static let lyrics = LyricSheet.parseLRC("""
         [00:00.68]<00:00.68>Город <00:01.23>тонет <00:01.92>в <00:02.03>тишине<00:03.14>

@@ -40,7 +40,7 @@ struct PlayerView: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(session.palette.accent)
                 .accessibilityHidden(true)
-            Text("Обертон")
+            Text("Lyreo")
                 .font(.system(size: 16, weight: .semibold))
             Spacer(minLength: 10)
 
@@ -286,7 +286,7 @@ private struct LyricStage: View {
                     Text("Текст песни")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(foreground)
-                    Spacer()
+                    Spacer(minLength: 8)
                     if let label = state.modeLabel {
                         HStack(spacing: 6) {
                             Circle().fill(session.palette.accent).frame(width: 5, height: 5)
@@ -295,12 +295,13 @@ private struct LyricStage: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(muted)
                     }
+                    styleMenu
                 }
-                .padding(.top, 28)
+                .padding(.top, 22)
                 Spacer(minLength: 16)
 
                 if session.source != nil && !session.isDemo && session.playerState == .automation {
-                    message("Разреши доступ к плееру", icon: "lock", detail: "В разделе «Автоматизация» разреши Обертону читать \(session.source?.appName ?? "плеер").") {
+                    message("Разреши доступ к плееру", icon: "lock", detail: "В разделе «Автоматизация» разреши Lyreo читать \(session.source?.appName ?? "плеер").") {
                         action("Настройки доступа") { session.openPrivacySettings() }
                         action("Проверить снова") { session.reconnect() }
                     }
@@ -315,7 +316,7 @@ private struct LyricStage: View {
                         action("Открыть \(session.source?.appName ?? "плеер")") { session.openPlayer() }
                     }
                 } else {
-                    content(state, position: position)
+                    content(state, position: position, pulse: session.hasPlaybackMotion ? audio.pulse : 0)
                 }
                 Spacer(minLength: 16)
 
@@ -351,11 +352,65 @@ private struct LyricStage: View {
         }
     }
 
+    private var styleMenu: some View {
+        Menu {
+            ForEach(LyricStyleGroup.allCases) { group in
+                Menu(group.title) {
+                    ForEach(group.styles) { style in
+                        Button {
+                            session.lyricStyle = style
+                        } label: {
+                            if session.lyricStyle == style {
+                                Label(style.title, systemImage: "checkmark")
+                            } else {
+                                Text(style.title)
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label(session.lyricStyle.title, systemImage: "textformat")
+                .font(.system(size: 12, weight: .semibold))
+                .fixedSize()
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .fixedSize()
+        .accessibilityLabel("Стиль текста")
+        .accessibilityValue(session.lyricStyle.title)
+        .help("Выбрать стиль текста")
+    }
+
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let cover = Self.cover {
+                Image(nsImage: cover)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, maxHeight: 315)
+                    .accessibilityLabel("Обложка Lyreo")
+            }
+            Text("Выбери плеер в меню «Источник» или включи демо.")
+                .font(.system(size: 13))
+                .foregroundStyle(foreground.opacity(0.78))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private static let cover = Bundle.main.url(forResource: "LyreoCover", withExtension: "jpg")
+        .flatMap { NSImage(contentsOf: $0) }
+
     @ViewBuilder
-    private func content(_ state: LyricsState, position: Double) -> some View {
+    private func content(_ state: LyricsState, position: Double, pulse: Double) -> some View {
         switch state {
         case .timed(let sheet, _):
-            LyricLines(sheet: sheet, position: position, accent: session.palette.colors.1, reduceMotion: reduceMotion)
+            LyricScene(frame: LyricFrame(sheet: sheet, position: position),
+                       style: session.lyricStyle, palette: session.palette, pulse: pulse, reduceMotion: reduceMotion)
         case .plain(let text):
             ScrollView {
                 Text(text)
@@ -397,12 +452,10 @@ private struct LyricStage: View {
                         detail: "Проверь, открыт ли плеер, и подключись снова.") {
                     action("Подключить снова") { session.reconnect() }
                 }
+            } else if session.source == nil {
+                welcome
             } else {
-                message(session.source == nil ? "Включи\nлюбимую песню" : "Включи музыку",
-                        icon: "waveform",
-                        detail: session.source == nil
-                            ? "Выбери Spotify, Apple Music или YouTube в меню «Источник», чтобы увидеть текст в такт."
-                            : (session.source?.playbackHelp ?? "")) {}
+                message("Включи музыку", icon: "music.note", detail: session.source?.playbackHelp ?? "") {}
             }
         }
     }
@@ -435,92 +488,6 @@ private struct LyricStage: View {
     private func action(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(QuietButtonStyle(accent: session.palette.accent))
-    }
-}
-
-private struct LyricLines: View {
-    let sheet: LyricSheet
-    let position: Double
-    let accent: NSColor
-    let reduceMotion: Bool
-
-    var body: some View {
-        let index = sheet.activeIndex(at: position)
-        let next = sheet.lines.indices.first { !sheet.lines[$0].text.isEmpty && sheet.lines[$0].start > position }
-        let active = index.flatMap { sheet.lines[$0].text.isEmpty ? nil : $0 }
-        let centered = active ?? next
-        let previous = centered.flatMap { current in
-            sheet.lines.indices.last { $0 < current && !sheet.lines[$0].text.isEmpty }
-        }
-        let following = centered.flatMap { current in
-            sheet.lines.indices.first { $0 > current && !sheet.lines[$0].text.isEmpty }
-        }
-
-        VStack(alignment: .leading, spacing: 22) {
-            neighbor(previous, lower: false)
-            ZStack(alignment: .leading) {
-                if let centered {
-                    let line = sheet.lines[centered]
-                    Text(active == nil ? AttributedString(line.text) : highlighted(line))
-                        .font(.custom("Georgia", size: 48, relativeTo: .largeTitle))
-                        .tracking(-1.55)
-                        .foregroundStyle(active == nil ? muted.opacity(0.83) : foreground)
-                        .lineSpacing(4)
-                        .minimumScaleFactor(0.65)
-                        .lineLimit(3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel(line.text)
-                        .id(centered)
-                        .transition(reduceMotion ? .identity : .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: 11)),
-                            removal: .opacity.combined(with: .offset(y: -7))
-                        ))
-                } else {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 30, weight: .light))
-                        .foregroundStyle(muted)
-                        .accessibilityLabel("Инструментальная пауза")
-                }
-            }
-            .frame(minHeight: 72)
-            neighbor(following, lower: true)
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: centered)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func neighbor(_ index: Int?, lower: Bool) -> some View {
-        Text(index.map { sheet.lines[$0].text } ?? "")
-            .font(.custom("Georgia", size: lower ? 22 : 19))
-            .foregroundStyle(muted.opacity(lower ? 0.81 : 0.63))
-            .lineLimit(2)
-            .frame(minHeight: 24, alignment: .leading)
-            .accessibilityHidden(index == nil)
-    }
-
-    private func highlighted(_ line: LyricLine) -> AttributedString {
-        guard !line.words.isEmpty else { return AttributedString(line.text) }
-        let neutral = NSColor(srgbRed: 0.81, green: 0.75, blue: 0.77, alpha: 1)
-        let played = NSColor(srgbRed: 1, green: 0.92, blue: 0.83, alpha: 1)
-        let activeColor = accent.blended(withFraction: 0.20, of: played) ?? accent
-        var result = AttributedString()
-        for word in line.words {
-            let progress = word.progress(at: position)
-            if progress == 0 || position >= word.end {
-                var segment = AttributedString(word.text)
-                segment.foregroundColor = Color(nsColor: progress == 0 ? neutral : played)
-                result.append(segment)
-                continue
-            }
-            let sweep = Double(word.text.count) * progress
-            for (index, character) in word.text.enumerated() {
-                let amount = min(1, max(0, sweep - Double(index)))
-                var glyph = AttributedString(String(character))
-                glyph.foregroundColor = Color(nsColor: neutral.blended(withFraction: amount, of: activeColor) ?? activeColor)
-                result.append(glyph)
-            }
-        }
-        return result
     }
 }
 

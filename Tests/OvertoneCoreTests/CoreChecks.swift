@@ -7,6 +7,8 @@ struct CoreChecks {
             ("LRC offsets, duplicate times and breaks", PlaybackTests.testLRCOrdersRepeatedLinesAppliesOffsetAndPreservesInstrumentalBreak),
             ("Lyricsfile timing, inferred ends and gaps", PlaybackTests.testLyricsfileUsesWordTimesAndRespectsGaps),
             ("Enhanced LRC word timing", PlaybackTests.testEnhancedLRCActivatesPreciselyAtWordTimes),
+            ("31 unique lyric styles and saved selection", LyricPresentationTests.catalogHas31DistinctStyles),
+            ("Lyric scene timing, instrumental gaps and seeks", LyricPresentationTests.usesRealWordTimingAndKeepsInstrumentalGaps),
             ("Playback rate, pause and seek", PlaybackTests.testPositionFollowsSpeedPauseAndSeek),
             ("YouTube titles preserve version metadata", PlaybackTests.testYouTubeTitlesRemoveVideoLabelsButKeepVersionNames),
             ("Bass pulses and fades after silence", AudioAnalysisTests.testBassOnsetRegistersAndSilenceFadesToBlack),
